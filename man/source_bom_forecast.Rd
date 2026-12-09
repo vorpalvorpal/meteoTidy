@@ -14,12 +14,13 @@ source_bom_forecast(
 }
 \arguments{
 \item{ladder}{A list of transport rungs (see \code{ladder_fetch()}) for the
-daily product. Defaults to the web API (when \code{allow_web_api}), then the
-précis feed.}
+daily product. Defaults to the web API and the website API (when
+\code{allow_web_api}), then the précis feed.}
 
-\item{allow_web_api}{Logical, default \code{FALSE}. Enables the web API for the
-daily forecast (preferred over the précis), the hourly forecast, and
-geohash search in \code{\link[=resolve_station]{resolve_station()}}.}
+\item{allow_web_api}{Logical, default \code{FALSE}. Enables the web API and the
+website API for the daily forecast (preferred over the précis) and the
+hourly forecast, and the web API for geohash search in
+\code{\link[=resolve_station]{resolve_station()}}.}
 
 \item{store_root}{Single string, the store root used for breaker-state
 persistence.}
@@ -46,10 +47,10 @@ chances (\code{precipitation_sum} rows with \code{stat = "p75"}/\code{"p50"}/\co
 UV index (\code{uv_index_max}); text elements (précis, extended forecast,
 fire danger, UV category) are returned by \code{\link[=fetch_forecast_aux]{fetch_forecast_aux()}} and
 archived to \code{forecast_aux}. Rows have \code{model = "daily"} (the site's
-own web-API forecast) or \code{model = "daily_precis"} (the town précis
+own web-API or website-API forecast) or \code{model = "daily_precis"} (the town précis
 fallback, whose \code{forecast_aux} \code{location} row names the area) and
 \code{valid_time} = the start of the local day (précis: of the period).
-\item the \strong{hourly} forecast (~3 days; web API only) -- temperature,
+\item the \strong{hourly} forecast (~3 days; web API or website API only) -- temperature,
 apparent temperature, dew point, humidity, wind speed/direction/gusts,
 UV index, chance of rain (\code{precipitation_probability}) and rain amounts
 at BOM's 10/25/50 \% chances (\code{precipitation} rows with \code{stat = "p90"}/
@@ -60,14 +61,20 @@ at BOM's 10/25/50 \% chances (\code{precipitation} rows with \code{stat = "p90"}
 
 The daily forecast comes first from the unofficial
 \code{api.weather.bom.gov.au} web API for the site's own 6-character geohash
-(\verb{resolved: bom: geohash:}), when it is allowed. Only if that fails (or
-the web API is not allowed) does it come from the official précis product
-feed for the site's BOM area code (\verb{resolved: bom: aac:}, e.g.
+(\verb{resolved: bom: geohash:}), when it is allowed. That API has answered
+HTTP 403 since 2026-12-09, so next comes BOM's own website API
+(\code{api.bom.gov.au/apikey/v1}, keyless), for the site's forecast grid cell,
+also only when allowed. A site opts in with
+\verb{resolved: bom: site_api: \{x: 648, y: 225, precis_aac: NSW_PT114, fire_aac: NSW_FW004\}} (\code{x}, \code{y}: BOM's grid cell; \code{precis_aac}: the
+précis area whose text is used; \code{fire_aac}: the fire weather district);
+its \code{forecast_aux} \code{location} row names the grid cell. Only if both fail
+(or the web API is not allowed) does the forecast come from the official
+précis product feed for the site's BOM area code (\verb{resolved: bom: aac:}, e.g.
 \code{NSW_PT072} for Katoomba) -- a town forecast, which for a site between
 towns is some other place's (Blaxland's nearest précis town is
 Springwood). The web API is \strong{opt-in} (\code{allow_web_api = TRUE}) and
-at-your-own-risk (SCOPING section 5.1), and is the only channel for the
-hourly forecast.
+at-your-own-risk (SCOPING section 5.1), as is the website API; the two are
+the only channels for the hourly forecast, tried in that order.
 }
 \examples{
 adapter <- source_bom_forecast(store_root = tempfile(), allow_web_api = TRUE)

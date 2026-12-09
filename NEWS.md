@@ -1,5 +1,17 @@
 # meteoTidy 0.0.0.9002 (development version)
 
+## BOM forecast: website API rung
+
+- **`source_bom_forecast()` has a `site_api` rung.** BOM's old web API
+  (`api.weather.bom.gov.au`) answers HTTP 403 since 2026-12-09. The new rung
+  reads BOM's keyless website API (`api.bom.gov.au/apikey/v1`) for a grid cell
+  set in the site YAML (`resolved: bom: site_api: {x, y, precis_aac,
+  fire_aac}`) and feeds the existing parsers. The daily ladder is now
+  `web_api -> site_api -> ftp_feeds` (the first two only with
+  `allow_web_api = TRUE`); the hourly forecast tries `web_api`, then
+  `site_api`, and no longer needs a geohash when the site has `site_api`.
+  The web-API hourly rung without a geohash is skipped, not struck.
+
 ## Open-Meteo ensemble archiving
 
 - **ICON ensemble run times come from the native-grid dataset**
