@@ -53,6 +53,7 @@ Suggests:
     knitr,
     lintr,
     pkgload,
+    purrr,
     rmarkdown,
     testthat (>= 3.0.0)
 SystemRequirements: eccodes (https://confluence.ecmwf.int/display/ECC --
@@ -74,6 +75,7 @@ Collate:
     'archive-forecasts.R'
     'bom-breaker-state.R'
     'bom-parse.R'
+    'bom-site-api.R'
     'bom-transport.R'
     'conditions.R'
     'config.R'

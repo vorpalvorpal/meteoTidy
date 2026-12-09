@@ -124,6 +124,15 @@ configurable per adapter. Rungs (SCOPING §5.1):
 - If every applicable rung fails, abort class `"bom_all_transports_failed"`
   (Plan 16 turns this into degraded-service behaviour, not a crash).
 
+**Current state (2026-12-09).** The old `web_api` rung returns HTTP 403, and the
+`gateway` rung above is built as `site_api` (`R/bom-site-api.R`): the keyless
+`api.bom.gov.au/apikey/v1` daily/1hourly/3hourly/texts endpoints, for a grid
+cell set in `resolved: bom: site_api:`, mapped onto the old web-API JSON body so
+the existing parsers apply. Also opt-in (`allow_web_api`). The daily ladder is
+`web_api -> site_api -> ftp_feeds`; the hourly ladder `web_api -> site_api`
+(a site needs a geohash or `site_api`). A rung the site is not configured for
+aborts `bom_rung_unconfigured` and is skipped without a breaker strike.
+
 ### Circuit-breaker state (`R/bom-breaker-state.R`)
 
 The breaker must persist **across runs** (SCOPING §5.1: “persistent failure …

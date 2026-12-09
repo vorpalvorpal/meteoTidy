@@ -8,21 +8,26 @@
 # Tmax -- mislabelled as hourly `temperature_2m` -- and ignored
 # `allow_web_api`. Now:
 #
-# * DAILY forecast, two transports in ladder order (follow-up review, item 3:
+# * DAILY forecast, three transports in ladder order (follow-up review, item 3:
 #   the site's own forecast first, the town précis only as a fallback):
 #     1. `web_api` -- api.weather.bom.gov.au daily forecast for the site's
 #        6-character geohash (`model = "daily"`). Opt-in
 #        (`allow_web_api = TRUE`). It has the 75 %-chance rain amount, fire
 #        danger and extended text, and keeps today's maximum all day.
-#     2. `ftp_feeds` -- the official précis product for the site's state
+#     2. `site_api` -- BOM's website API (api.bom.gov.au/apikey/v1, keyless)
+#        for the site's grid cell (`resolved: bom: site_api:`), mapped onto
+#        the web API's JSON body by R/bom-site-api.R. Added 2026-12-09, when
+#        the web API began answering HTTP 403. Also gated by
+#        `allow_web_api`; skipped (no breaker strike) when not configured.
+#     3. `ftp_feeds` -- the official précis product for the site's state
 #        (e.g. IDN11060 for NSW) from BOM's anonymous product mirror,
 #        matched to the site's BOM area code (`resolved: bom: aac:`)
 #        (`model = "daily_precis"`). This is a TOWN forecast -- for Blaxland,
 #        Springwood's -- so its forecast_aux carries a `location` row naming
 #        the area. Skipped (no breaker strike) when no area code is
 #        configured.
-# * HOURLY forecast (~3 days): only the web API serves it, so it is fetched
-#   only when `allow_web_api = TRUE`.
+# * HOURLY forecast (~3 days): only the web API and `site_api` serve it, so
+#   it is fetched only when `allow_web_api = TRUE`, in that order.
 #
 # Variables map onto the dictionary (daily aggregates use the `_max`/`_min`/
 # `_sum` names; "X % chance of at least A mm" is a quantile row, stat
@@ -71,6 +76,19 @@
     )
   }
   gh
+}
+
+# The hourly forecast needs a geohash (web API) or a `site_api` grid.
+.bom_require_hourly_source <- function(site) {
+  if (is.null(.bom_site_api_config(site))) {
+    .bom_require_geohash(site)
+  }
+  invisible(site)
+}
+
+# The hourly ladder: only the BOM web APIs serve it.
+.bom_hourly_ladder <- function() {
+  list(.bom_webapi_hourly_rung(), .bom_site_api_hourly_rung())
 }
 
 # The précis rung: the site's area from its state's précis product.
@@ -132,6 +150,13 @@
     kind = "http",
     applies_to = c("forecast_hourly"),
     fetch_fn = function(request, now = NULL) {
+      if (is.null(request$geohash) || is.na(request$geohash)) {
+        abort_meteo(
+          c("No BOM geohash is configured for this site.",
+            "i" = "Set {.code resolved: bom: geohash:} (6 characters) to use the web API."),
+          class = "bom_rung_unconfigured"
+        )
+      }
       body <- .http_get(sprintf("%s/%s/forecasts/hourly", .bom_webapi_base(), request$geohash),
                         headers = .bom_webapi_headers())
       list(forecast = bom_parse_webapi_hourly(body, request$site_id, request$source))
@@ -173,10 +198,10 @@
 #'   UV index (`uv_index_max`); text elements (précis, extended forecast,
 #'   fire danger, UV category) are returned by [fetch_forecast_aux()] and
 #'   archived to `forecast_aux`. Rows have `model = "daily"` (the site's
-#'   own web-API forecast) or `model = "daily_precis"` (the town précis
+#'   own web-API or website-API forecast) or `model = "daily_precis"` (the town précis
 #'   fallback, whose `forecast_aux` `location` row names the area) and
 #'   `valid_time` = the start of the local day (précis: of the period).
-#' * the **hourly** forecast (~3 days; web API only) -- temperature,
+#' * the **hourly** forecast (~3 days; web API or website API only) -- temperature,
 #'   apparent temperature, dew point, humidity, wind speed/direction/gusts,
 #'   UV index, chance of rain (`precipitation_probability`) and rain amounts
 #'   at BOM's 10/25/50 % chances (`precipitation` rows with `stat = "p90"`/
@@ -186,21 +211,29 @@
 #'
 #' The daily forecast comes first from the unofficial
 #' `api.weather.bom.gov.au` web API for the site's own 6-character geohash
-#' (`resolved: bom: geohash:`), when it is allowed. Only if that fails (or
-#' the web API is not allowed) does it come from the official précis product
-#' feed for the site's BOM area code (`resolved: bom: aac:`, e.g.
+#' (`resolved: bom: geohash:`), when it is allowed. That API has answered
+#' HTTP 403 since 2026-12-09, so next comes BOM's own website API
+#' (`api.bom.gov.au/apikey/v1`, keyless), for the site's forecast grid cell,
+#' also only when allowed. A site opts in with
+#' `resolved: bom: site_api: {x: 648, y: 225, precis_aac: NSW_PT114,
+#' fire_aac: NSW_FW004}` (`x`, `y`: BOM's grid cell; `precis_aac`: the
+#' précis area whose text is used; `fire_aac`: the fire weather district);
+#' its `forecast_aux` `location` row names the grid cell. Only if both fail
+#' (or the web API is not allowed) does the forecast come from the official
+#' précis product feed for the site's BOM area code (`resolved: bom: aac:`, e.g.
 #' `NSW_PT072` for Katoomba) -- a town forecast, which for a site between
 #' towns is some other place's (Blaxland's nearest précis town is
 #' Springwood). The web API is **opt-in** (`allow_web_api = TRUE`) and
-#' at-your-own-risk (SCOPING section 5.1), and is the only channel for the
-#' hourly forecast.
+#' at-your-own-risk (SCOPING section 5.1), as is the website API; the two are
+#' the only channels for the hourly forecast, tried in that order.
 #'
 #' @param ladder A list of transport rungs (see `ladder_fetch()`) for the
-#'   daily product. Defaults to the web API (when `allow_web_api`), then the
-#'   précis feed.
-#' @param allow_web_api Logical, default `FALSE`. Enables the web API for the
-#'   daily forecast (preferred over the précis), the hourly forecast, and
-#'   geohash search in [resolve_station()].
+#'   daily product. Defaults to the web API and the website API (when
+#'   `allow_web_api`), then the précis feed.
+#' @param allow_web_api Logical, default `FALSE`. Enables the web API and the
+#'   website API for the daily forecast (preferred over the précis) and the
+#'   hourly forecast, and the web API for geohash search in
+#'   [resolve_station()].
 #' @param store_root Single string, the store root used for breaker-state
 #'   persistence.
 #' @param source_id Single string stamped into the `source` column. Default
@@ -229,7 +262,7 @@ source_bom_forecast <- S7::new_class(
                          products = c("daily", "hourly")) {
     products <- match.arg(products, c("daily", "hourly"), several.ok = TRUE)
     ladder <- ladder %||% c(
-      if (isTRUE(allow_web_api)) list(.bom_webapi_daily_rung()),
+      if (isTRUE(allow_web_api)) list(.bom_webapi_daily_rung(), .bom_site_api_daily_rung()),
       list(.bom_precis_rung())
     )
     S7::new_object(
@@ -266,7 +299,8 @@ source_bom_forecast <- S7::new_class(
     product = product, variables = NULL, window = NULL,
     site_id = site_id(site), source = adapter@source_id,
     aac = .resolved_chr(site, c("bom", "aac")),
-    geohash = if (adapter@allow_web_api) .bom_geohash6(site_resolved(site, c("bom", "geohash"))) else NA
+    geohash = if (adapter@allow_web_api) .bom_geohash6(site_resolved(site, c("bom", "geohash"))) else NA,
+    site_api = .bom_site_api_config(site)
   )
 }
 
@@ -292,8 +326,8 @@ source_bom_forecast <- S7::new_class(
 
   if ("hourly" %in% adapter@products && adapter@allow_web_api) {
     res <- tryCatch({
-      .bom_require_geohash(site)
-      .bom_ladder_run(adapter, list(.bom_webapi_hourly_rung()),
+      .bom_require_hourly_source(site)
+      .bom_ladder_run(adapter, .bom_hourly_ladder(),
                       .bom_forecast_request(adapter, site, "forecast_hourly"), now)
     }, meteoTidy_error = function(cnd) cnd)
     if (inherits(res, "condition")) {
