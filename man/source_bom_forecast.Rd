@@ -7,6 +7,7 @@
 source_bom_forecast(
   ladder = NULL,
   allow_web_api = FALSE,
+  old_web_api = TRUE,
   store_root,
   source_id = "bom_forecast",
   products = c("daily", "hourly")
@@ -21,6 +22,11 @@ daily product. Defaults to the web API and the website API (when
 website API for the daily forecast (preferred over the précis) and the
 hourly forecast, and the web API for geohash search in
 \code{\link[=resolve_station]{resolve_station()}}.}
+
+\item{old_web_api}{Logical, default \code{TRUE}. With \code{allow_web_api}, whether
+the default ladders include the old \code{api.weather.bom.gov.au} web API
+before the website API. That API has answered HTTP 403 since 2026-12-09;
+set \code{FALSE} (\code{old_web_api: false} in a source config) to stop asking it.}
 
 \item{store_root}{Single string, the store root used for breaker-state
 persistence.}

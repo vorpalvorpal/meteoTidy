@@ -724,6 +724,22 @@ describe("source_bom_forecast() daily ladder", {
                  "daily rungs: web_api -> site_api -> ftp_feeds", fixed = TRUE)
   })
 
+  it("is site_api -> ftp_feeds when old_web_api = FALSE (the old API is gone)", {
+    adapter <- source_bom_forecast(store_root = withr::local_tempdir(),
+                                   allow_web_api = TRUE, old_web_api = FALSE)
+    expect_equal(purrr::map_chr(adapter@ladder, "id"), c("site_api", "ftp_feeds"))
+  })
+
+  it("builds an adapter with old_web_api from a source config", {
+    adapter <- meteoTidy:::.adapter_from_source_config(
+      "bom_forecast",
+      list(adapter = "bom_forecast", allow_web_api = TRUE, old_web_api = FALSE,
+           store_root = withr::local_tempdir())
+    )
+    expect_equal(purrr::map_chr(adapter@ladder, "id"), c("site_api", "ftp_feeds"))
+    expect_false(adapter@old_web_api)
+  })
+
   it("is only ftp_feeds when the web API is not allowed", {
     adapter <- source_bom_forecast(store_root = withr::local_tempdir(), allow_web_api = FALSE)
     expect_equal(purrr::map_chr(adapter@ladder, "id"), "ftp_feeds")
@@ -757,6 +773,18 @@ describe("fetch_forecast() falls through from the dead old API to site_api", {
     expect_false(any(grepl("reg\\.bom\\.gov\\.au", urls)))
     aux <- attr(fc, "aux")
     expect_match(aux$value_text[aux$field == "location"], "grid 648/225", fixed = TRUE)
+  })
+
+  it("never asks the old API when old_web_api = FALSE (daily and hourly)", {
+    rec <- new.env()
+    sa_mock_net(rec, old_api = 403L)
+    site <- site_set_resolved(make_prod_site("blax"), c("bom", "site_api"), sa_cfg())
+    adapter <- source_bom_forecast(store_root = site_store_root(site),
+                                   allow_web_api = TRUE, old_web_api = FALSE)
+    fc <- fetch_forecast(adapter, site, adapter@provides,
+                         list(from = prod_now() - 86400, to = prod_now()), now = prod_now())
+    expect_setequal(unique(fc$model), c("daily", "hourly"))
+    expect_false(any(grepl("api\\.weather\\.bom\\.gov\\.au", sa_urls(rec))))
   })
 
   it("serves a site that has site_api but no geohash (daily and hourly)", {
