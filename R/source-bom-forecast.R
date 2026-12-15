@@ -86,9 +86,11 @@
   invisible(site)
 }
 
-# The hourly ladder: only the BOM web APIs serve it.
-.bom_hourly_ladder <- function() {
-  list(.bom_webapi_hourly_rung(), .bom_site_api_hourly_rung())
+# The hourly ladder: only the BOM web APIs serve it. `old_web_api = FALSE`
+# leaves out the old web API (api.weather.bom.gov.au, HTTP 403 since
+# 2026-12-09).
+.bom_hourly_ladder <- function(old_web_api = TRUE) {
+  c(if (isTRUE(old_web_api)) list(.bom_webapi_hourly_rung()), list(.bom_site_api_hourly_rung()))
 }
 
 # The précis rung: the site's area from its state's précis product.
@@ -230,6 +232,10 @@
 #' @param ladder A list of transport rungs (see `ladder_fetch()`) for the
 #'   daily product. Defaults to the web API and the website API (when
 #'   `allow_web_api`), then the précis feed.
+#' @param old_web_api Logical, default `TRUE`. With `allow_web_api`, whether
+#'   the default ladders include the old `api.weather.bom.gov.au` web API
+#'   before the website API. That API has answered HTTP 403 since 2026-12-09;
+#'   set `FALSE` (`old_web_api: false` in a source config) to stop asking it.
 #' @param allow_web_api Logical, default `FALSE`. Enables the web API and the
 #'   website API for the daily forecast (preferred over the précis) and the
 #'   hourly forecast, and the web API for geohash search in
@@ -252,17 +258,21 @@ source_bom_forecast <- S7::new_class(
   properties = list(
     ladder = S7::class_list,
     allow_web_api = S7::class_logical,
+    old_web_api = S7::class_logical,
     store_root = S7::class_character,
     products = S7::class_character
   ),
   constructor = function(ladder = NULL,
                          allow_web_api = FALSE,
+                         old_web_api = TRUE,
                          store_root,
                          source_id = "bom_forecast",
                          products = c("daily", "hourly")) {
     products <- match.arg(products, c("daily", "hourly"), several.ok = TRUE)
     ladder <- ladder %||% c(
-      if (isTRUE(allow_web_api)) list(.bom_webapi_daily_rung(), .bom_site_api_daily_rung()),
+      if (isTRUE(allow_web_api)) {
+        c(if (isTRUE(old_web_api)) list(.bom_webapi_daily_rung()), list(.bom_site_api_daily_rung()))
+      },
       list(.bom_precis_rung())
     )
     S7::new_object(
@@ -273,6 +283,7 @@ source_bom_forecast <- S7::new_class(
       ),
       ladder = ladder,
       allow_web_api = allow_web_api,
+      old_web_api = isTRUE(old_web_api),
       store_root = store_root,
       products = products
     )
@@ -327,7 +338,7 @@ source_bom_forecast <- S7::new_class(
   if ("hourly" %in% adapter@products && adapter@allow_web_api) {
     res <- tryCatch({
       .bom_require_hourly_source(site)
-      .bom_ladder_run(adapter, .bom_hourly_ladder(),
+      .bom_ladder_run(adapter, .bom_hourly_ladder(adapter@old_web_api),
                       .bom_forecast_request(adapter, site, "forecast_hourly"), now)
     }, meteoTidy_error = function(cnd) cnd)
     if (inherits(res, "condition")) {

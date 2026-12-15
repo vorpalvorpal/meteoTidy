@@ -290,6 +290,7 @@ check_fetch_result <- function(x, adapter, variables) {
   if (kind == "bom_forecast") {
     return(source_bom_forecast(
       allow_web_api = config$allow_web_api %||% FALSE,
+      old_web_api = config$old_web_api %||% TRUE,
       store_root = config$store_root,
       source_id = source_name,
       products = as.character(unlist(config$products %||% c("daily", "hourly")))
